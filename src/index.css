@@ -1,0 +1,91 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body {
+  font-family: 'Poppins', 'Noto Sans Telugu', 'Noto Sans Devanagari', 'Noto Sans Tamil', 'Noto Sans Kannada', sans-serif;
+  background-color: #FBF6EA;
+  color: #1F2937;
+}
+
+.material-symbols-outlined {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+}
+
+.ledger-paper {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 31px,
+    rgba(20, 83, 45, 0.045) 31px,
+    rgba(20, 83, 45, 0.045) 32px
+  );
+}
+
+@keyframes orbPulse {
+  0%, 100% { transform: scale(1); opacity: 0.45; }
+  50% { transform: scale(1.12); opacity: 0.16; }
+}
+
+@keyframes orbPulseOuter {
+  0%, 100% { transform: scale(1.04); opacity: 0.25; }
+  50% { transform: scale(1.22); opacity: 0.05; }
+}
+
+.orb-ring-inner {
+  animation: orbPulse 2.2s ease-in-out infinite;
+}
+
+.orb-ring-outer {
+  animation: orbPulseOuter 2.2s ease-in-out infinite 0.35s;
+}
+
+@keyframes wavePulse {
+  0%, 100% { transform: scaleY(0.32); }
+  50% { transform: scaleY(1); }
+}
+
+.wave-bar {
+  animation: wavePulse 0.95s ease-in-out infinite;
+  transform-origin: center;
+}
+.wave-bar-1 { animation-delay: 0ms; }
+.wave-bar-2 { animation-delay: 120ms; }
+.wave-bar-3 { animation-delay: 240ms; }
+.wave-bar-4 { animation-delay: 80ms; }
+.wave-bar-5 { animation-delay: 300ms; }
+.wave-bar-6 { animation-delay: 180ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  .orb-ring-inner,
+  .orb-ring-outer,
+  .wave-bar {
+    animation: none;
+  }
+}
+
+/* Text size scaling from Settings */
+html.text-scale-large {
+  font-size: 112.5%;
+}
+html.text-scale-xl {
+  font-size: 125%;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+  }
+}
