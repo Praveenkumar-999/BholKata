@@ -1,8 +1,15 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { TopBar } from '../components/TopBar';
 import { useLedgerData } from '../hooks/useLedgerData';
 import { getTranslations } from '../i18n';
+import {
+  buildOverdueRemindersDigest,
+  fetchWhatsAppLogs,
+  sendOwnerWhatsAppNow,
+  type WhatsAppDeliveryLog,
+} from '../services/autoWhatsapp';
 import { speakText } from '../services/speech';
 import { useAppStore } from '../store/useAppStore';
 import type { OwnerUpdateFrequency } from '../types/ledger';
@@ -14,7 +21,16 @@ import { buildWhatsAppLink } from '../utils/reminders';
 export default function ReportsPage() {
   const { settings, updateSettings, markOwnerUpdateSent, showToast } = useAppStore();
   const t = getTranslations(settings.language);
-  const { todayCreditSales, receivedToday, totalPending, topDues, last7Days } = useLedgerData();
+  const { todayCreditSales, receivedToday, totalPending, topDues, overdueSummaries, last7Days } = useLedgerData();
+  const [waLogs, setWaLogs] = useState<WhatsAppDeliveryLog[]>([]);
+  const [waProvider, setWaProvider] = useState('simulated');
+
+  useEffect(() => {
+    void fetchWhatsAppLogs().then((res) => {
+      setWaLogs(res.logs);
+      setWaProvider(res.provider);
+    });
+  }, []);
 
   const ownerDailyMsg = generateOwnerDailyUpdateMessage({
     shopName: settings.shopName,
@@ -46,6 +62,25 @@ export default function ReportsPage() {
     const json = await exportBackupJSON();
     triggerDownload(`bolkhata-backup-${new Date().toISOString().slice(0, 10)}.json`, json, 'application/json');
     showToast('Backup JSON downloaded');
+  };
+
+  const handleAutoSendNow = async () => {
+    if (!settings.ownerPhone.trim()) {
+      showToast('Set Owner WhatsApp Phone in Settings first');
+      return;
+    }
+    const digest = buildOverdueRemindersDigest(overdueSummaries);
+    const full = digest ? `${ownerDailyMsg}\n\n${digest}` : ownerDailyMsg;
+    const log = await sendOwnerWhatsAppNow(settings.ownerPhone, full);
+    if (log) {
+      await markOwnerUpdateSent();
+      const updated = await fetchWhatsAppLogs();
+      setWaLogs(updated.logs);
+      setWaProvider(updated.provider);
+      showToast(`Auto-sent to owner WhatsApp (${log.provider})`);
+    } else {
+      showToast('Could not reach auto-sender server');
+    }
   };
 
   return (
@@ -146,18 +181,38 @@ export default function ReportsPage() {
             {ownerDailyMsg}
           </pre>
 
-          <a
-            href={buildWhatsAppLink(settings.ownerPhone, ownerDailyMsg)}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={() => void markOwnerUpdateSent()}
-            className="w-full min-h-[56px] rounded-lg bg-primary text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-gutter-sm shadow"
-          >
-            <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
-              send
-            </span>
-            <span>Send Daily Update to Owner WhatsApp</span>
-          </a>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
+            <button
+              type="button"
+              onClick={() => void handleAutoSendNow()}
+              className="w-full min-h-[56px] rounded-lg bg-primary text-on-primary font-label text-label-md inline-flex items-center justify-center gap-gutter-xs shadow px-gutter-md"
+            >
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                schedule_send
+              </span>
+              <span>Auto-Send All Reminders Now</span>
+            </button>
+
+            <a
+              href={buildWhatsAppLink(settings.ownerPhone, ownerDailyMsg)}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => void markOwnerUpdateSent()}
+              className="w-full min-h-[56px] rounded-lg bg-accent-container text-on-accent-container font-label text-label-md inline-flex items-center justify-center gap-gutter-xs px-gutter-md"
+            >
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                open_in_new
+              </span>
+              <span>Open in WhatsApp App</span>
+            </a>
+          </div>
+
+          <div className="text-[12px] text-on-primary-container/80 flex items-center justify-between flex-wrap gap-2">
+            <span>Auto-scheduler: {settings.ownerUpdateEnabled ? 'ON' : 'OFF'} · Provider: {waProvider}</span>
+            {waLogs.length > 0 && (
+              <span>Last auto-sent: {new Date(waLogs[0].timestamp).toLocaleTimeString('en-IN')}</span>
+            )}
+          </div>
         </section>
 
         {/* Quick Tools: Price List, Export CSV, Print PDF, Backup JSON, Settings */}

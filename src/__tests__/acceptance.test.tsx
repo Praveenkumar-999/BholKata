@@ -7,6 +7,7 @@ import { buildSeedData } from '../db/seed';
 import { buildWhatsAppLink, generateReminderMessage } from '../utils/reminders';
 import { calculateCustomerSummary, formatINR } from '../utils/balance';
 import { generateOwnerDailyUpdateMessage, isOwnerUpdateDue } from '../utils/ownerUpdate';
+import { buildOverdueRemindersDigest, frequencyToMs } from '../services/autoWhatsapp';
 
 // Mock speechSynthesis for jsdom
 beforeEach(() => {
@@ -148,5 +149,17 @@ describe('Acceptance Test Flows (Logic & UI Helpers)', () => {
         now,
       ),
     ).toBe(false);
+
+    expect(frequencyToMs('hourly')).toBe(3600000);
+    const summaries = seed.customers.map((c) =>
+      calculateCustomerSummary(
+        c,
+        seed.entries.filter((e) => e.customerId === c.id),
+        now,
+      ),
+    );
+    const digest = buildOverdueRemindersDigest(summaries.filter((s) => s.balance > 0 && s.overdueDays >= 1));
+    expect(digest).toContain('Overdue Customer Reminders');
+    expect(digest).toContain('Lakshmi');
   });
 });

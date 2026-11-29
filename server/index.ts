@@ -7,8 +7,146 @@ const PORT = Number(process.env.PORT) || 8787;
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY?.trim() || '';
 const GEMINI_MODEL = process.env.GEMINI_MODEL?.trim() || 'gemini-2.0-flash';
 
+// Optional WhatsApp providers
+const CALLMEBOT_API_KEY = process.env.CALLMEBOT_API_KEY?.trim() || '';
+const WHATSAPP_CLOUD_TOKEN = process.env.WHATSAPP_CLOUD_TOKEN?.trim() || '';
+const WHATSAPP_PHONE_NUMBER_ID = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim() || '';
+const TWILIO_ACCOUNT_SID = process.env.TWILIO_ACCOUNT_SID?.trim() || '';
+const TWILIO_AUTH_TOKEN = process.env.TWILIO_AUTH_TOKEN?.trim() || '';
+const TWILIO_WHATSAPP_FROM = process.env.TWILIO_WHATSAPP_FROM?.trim() || 'whatsapp:+14155238886';
+
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));
+
+interface WhatsAppDeliveryLog {
+  id: string;
+  to: string;
+  message: string;
+  provider: 'meta-cloud' | 'twilio' | 'callmebot' | 'simulated';
+  status: 'sent' | 'failed';
+  detail: string;
+  timestamp: number;
+}
+
+interface ScheduledOwnerJob {
+  enabled: boolean;
+  ownerPhone: string;
+  frequencyMs: number;
+  dailyMessage: string;
+  overdueRemindersText: string;
+  lastSentAt: number;
+}
+
+const deliveryLogs: WhatsAppDeliveryLog[] = [];
+let scheduledJob: ScheduledOwnerJob | null = null;
+
+function getConfiguredWhatsAppProvider(): 'meta-cloud' | 'twilio' | 'callmebot' | 'simulated' {
+  if (WHATSAPP_CLOUD_TOKEN && WHATSAPP_PHONE_NUMBER_ID) return 'meta-cloud';
+  if (TWILIO_ACCOUNT_SID && TWILIO_AUTH_TOKEN) return 'twilio';
+  if (CALLMEBOT_API_KEY) return 'callmebot';
+  return 'simulated';
+}
+
+function normalizePhoneDigits(phone: string): string {
+  const digits = phone.replace(/[^\d]/g, '');
+  return digits.length === 10 ? `91${digits}` : digits;
+}
+
+async function sendWhatsAppMessage(toPhone: string, message: string): Promise<WhatsAppDeliveryLog> {
+  const to = normalizePhoneDigits(toPhone);
+  const provider = getConfiguredWhatsAppProvider();
+  const timestamp = Date.now();
+  const id = `wa-${timestamp}-${Math.random().toString(36).slice(2, 6)}`;
+
+  let log: WhatsAppDeliveryLog;
+
+  try {
+    if (provider === 'meta-cloud') {
+      const res = await fetch(
+        `https://graph.facebook.com/v20.0/${encodeURIComponent(WHATSAPP_PHONE_NUMBER_ID)}/messages`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${WHATSAPP_CLOUD_TOKEN}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            messaging_product: 'whatsapp',
+            to,
+            type: 'text',
+            text: { body: message },
+          }),
+        },
+      );
+      if (!res.ok) throw new Error(await res.text());
+      log = { id, to, message, provider, status: 'sent', detail: 'Delivered via Meta WhatsApp Cloud API', timestamp };
+    } else if (provider === 'twilio') {
+      const auth = Buffer.from(`${TWILIO_ACCOUNT_SID}:${TWILIO_AUTH_TOKEN}`).toString('base64');
+      const form = new URLSearchParams({
+        From: TWILIO_WHATSAPP_FROM,
+        To: `whatsapp:+${to}`,
+        Body: message,
+      });
+      const res = await fetch(
+        `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(TWILIO_ACCOUNT_SID)}/Messages.json`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Basic ${auth}`,
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+          body: form.toString(),
+        },
+      );
+      if (!res.ok) throw new Error(await res.text());
+      log = { id, to, message, provider, status: 'sent', detail: 'Delivered via Twilio WhatsApp API', timestamp };
+    } else if (provider === 'callmebot') {
+      const url = `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(to)}&text=${encodeURIComponent(
+        message,
+      )}&apikey=${encodeURIComponent(CALLMEBOT_API_KEY)}`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(await res.text());
+      log = { id, to, message, provider, status: 'sent', detail: 'Delivered via CallMeBot WhatsApp API', timestamp };
+    } else {
+      log = {
+        id,
+        to,
+        message,
+        provider: 'simulated',
+        status: 'sent',
+        detail: 'Auto-dispatched in Demo Mode (add CALLMEBOT_API_KEY, Twilio, or Meta token in .env for live WhatsApp)',
+        timestamp,
+      };
+    }
+  } catch (err) {
+    log = {
+      id,
+      to,
+      message,
+      provider,
+      status: 'failed',
+      detail: err instanceof Error ? err.message : 'WhatsApp send failed',
+      timestamp,
+    };
+  }
+
+  deliveryLogs.unshift(log);
+  if (deliveryLogs.length > 50) deliveryLogs.pop();
+  return log;
+}
+
+// Background scheduler: checks every 30s if owner WhatsApp update + overdue reminders are due
+setInterval(() => {
+  if (!scheduledJob || !scheduledJob.enabled || !scheduledJob.ownerPhone.trim()) return;
+  const now = Date.now();
+  if (now - scheduledJob.lastSentAt >= scheduledJob.frequencyMs) {
+    scheduledJob.lastSentAt = now;
+    const combined = scheduledJob.overdueRemindersText
+      ? `${scheduledJob.dailyMessage}\n\n${scheduledJob.overdueRemindersText}`
+      : scheduledJob.dailyMessage;
+    void sendWhatsAppMessage(scheduledJob.ownerPhone, combined);
+  }
+}, 30_000);
 
 async function callGemini(systemPrompt: string, userPrompt: string): Promise<string> {
   if (!GEMINI_API_KEY) {
@@ -45,7 +183,44 @@ app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
     geminiConfigured: Boolean(GEMINI_API_KEY),
+    whatsappProvider: getConfiguredWhatsAppProvider(),
     mode: GEMINI_API_KEY ? 'gemini' : 'demo',
+  });
+});
+
+app.post('/api/whatsapp/send', async (req, res) => {
+  const { to, message } = req.body as { to?: string; message?: string };
+  if (!to || !message) {
+    return res.status(400).json({ error: 'Missing to or message' });
+  }
+  const log = await sendWhatsAppMessage(to, message);
+  if (scheduledJob) scheduledJob.lastSentAt = Date.now();
+  return res.json(log);
+});
+
+app.post('/api/whatsapp/schedule', (req, res) => {
+  const { enabled, ownerPhone, frequencyMs, dailyMessage, overdueRemindersText } = req.body as {
+    enabled: boolean;
+    ownerPhone: string;
+    frequencyMs: number;
+    dailyMessage: string;
+    overdueRemindersText: string;
+  };
+  scheduledJob = {
+    enabled: Boolean(enabled),
+    ownerPhone: ownerPhone || '',
+    frequencyMs: Math.max(60_000, Number(frequencyMs) || 3_600_000),
+    dailyMessage: dailyMessage || '',
+    overdueRemindersText: overdueRemindersText || '',
+    lastSentAt: scheduledJob?.lastSentAt ?? Date.now(),
+  };
+  res.json({ ok: true, provider: getConfiguredWhatsAppProvider(), scheduledJob });
+});
+
+app.get('/api/whatsapp/logs', (_req, res) => {
+  res.json({
+    provider: getConfiguredWhatsAppProvider(),
+    logs: deliveryLogs,
   });
 });
 
@@ -112,5 +287,9 @@ Return strict JSON: { "cleanedText": string, "appliedCommand": string | null }`;
 });
 
 app.listen(PORT, () => {
-  console.log(`[BolKhata API] listening on http://localhost:${PORT} (mode: ${GEMINI_API_KEY ? 'gemini' : 'demo'})`);
+  console.log(
+    `[BolKhata API] listening on http://localhost:${PORT} (mode: ${
+      GEMINI_API_KEY ? 'gemini' : 'demo'
+    }, whatsapp: ${getConfiguredWhatsAppProvider()})`,
+  );
 });

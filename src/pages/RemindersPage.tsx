@@ -4,6 +4,7 @@ import { FlowField } from '../components/FlowField';
 import { TopBar } from '../components/TopBar';
 import { useLedgerData } from '../hooks/useLedgerData';
 import { getTranslations } from '../i18n';
+import { buildOverdueRemindersDigest, sendOwnerWhatsAppNow } from '../services/autoWhatsapp';
 import { speakText } from '../services/speech';
 import { useAppStore } from '../store/useAppStore';
 import { formatINR } from '../utils/balance';
@@ -20,10 +21,18 @@ export default function RemindersPage() {
     return customMessages[customerId] ?? generateReminderMessage(name, balance, days, lang);
   };
 
-  const handleRemindAll = () => {
+  const handleRemindAll = async () => {
     if (overdueSummaries.length === 0) return;
-    const summaryText = `Sending reminders to ${overdueSummaries.length} overdue customers.`;
+    const summaryText = `Sending ${overdueSummaries.length} overdue reminders automatically to owner WhatsApp.`;
     speakText(summaryText, settings.language, settings.voiceSpeed);
+    const digest = buildOverdueRemindersDigest(overdueSummaries);
+    if (settings.ownerPhone.trim()) {
+      const log = await sendOwnerWhatsAppNow(settings.ownerPhone, digest);
+      if (log) {
+        showToast(`Auto-sent ${overdueSummaries.length} reminders to owner WhatsApp (${log.provider})`);
+        return;
+      }
+    }
     showToast(`Prepared reminders for ${overdueSummaries.length} overdue customers`);
   };
 
@@ -38,7 +47,7 @@ export default function RemindersPage() {
         {/* Remind All Overdue CTA */}
         <button
           type="button"
-          onClick={handleRemindAll}
+          onClick={() => void handleRemindAll()}
           className="w-full inline-flex items-center justify-center gap-gutter-sm min-h-[60px] px-gutter-lg py-gutter-md rounded-lg bg-primary text-on-primary shadow-[0_8px_20px_rgba(20,83,45,0.24)] hover:opacity-95 active:scale-[0.98] transition-transform duration-state-change"
         >
           <span className="material-symbols-outlined text-[24px]" aria-hidden="true">
