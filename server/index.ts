@@ -286,10 +286,14 @@ Return strict JSON: { "cleanedText": string, "appliedCommand": string | null }`;
   }
 });
 
-app.listen(PORT, () => {
-  console.log(
-    `[BolKhata API] listening on http://localhost:${PORT} (mode: ${
-      GEMINI_API_KEY ? 'gemini' : 'demo'
-    }, whatsapp: ${getConfiguredWhatsAppProvider()})`,
-  );
-});
+if (!process.env.VERCEL) {
+  app.listen(PORT, () => {
+    console.log(
+      `[BolKhata API] listening on http://localhost:${PORT} (mode: ${
+        GEMINI_API_KEY ? 'gemini' : 'demo'
+      }, whatsapp: ${getConfiguredWhatsAppProvider()})`,
+    );
+  });
+}
+
+export default app;
