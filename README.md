@@ -1,5 +1,7 @@
 # BolKhata — Voice-First Udhaar Khata PWA
 
+**Live Website:** https://bholkata333.vercel.app/
+
 BolKhata is a voice-first credit ledger (*udhaar khata*) web app for Indian shopkeepers (kirana stores, tea stalls, street vendors), built with React, Vite, TypeScript, Tailwind CSS, Dexie (IndexedDB), Web Speech API, and an optional Gemini AI backend proxy.
 
 ## Features
