@@ -135,18 +135,20 @@ async function sendWhatsAppMessage(toPhone: string, message: string): Promise<Wh
   return log;
 }
 
-// Background scheduler: checks every 30s if owner WhatsApp update + overdue reminders are due
-setInterval(() => {
-  if (!scheduledJob || !scheduledJob.enabled || !scheduledJob.ownerPhone.trim()) return;
-  const now = Date.now();
-  if (now - scheduledJob.lastSentAt >= scheduledJob.frequencyMs) {
-    scheduledJob.lastSentAt = now;
-    const combined = scheduledJob.overdueRemindersText
-      ? `${scheduledJob.dailyMessage}\n\n${scheduledJob.overdueRemindersText}`
-      : scheduledJob.dailyMessage;
-    void sendWhatsAppMessage(scheduledJob.ownerPhone, combined);
-  }
-}, 30_000);
+// Background scheduler (long-running Node server only; serverless runs on demand)
+if (!process.env.VERCEL) {
+  setInterval(() => {
+    if (!scheduledJob || !scheduledJob.enabled || !scheduledJob.ownerPhone.trim()) return;
+    const now = Date.now();
+    if (now - scheduledJob.lastSentAt >= scheduledJob.frequencyMs) {
+      scheduledJob.lastSentAt = now;
+      const combined = scheduledJob.overdueRemindersText
+        ? `${scheduledJob.dailyMessage}\n\n${scheduledJob.overdueRemindersText}`
+        : scheduledJob.dailyMessage;
+      void sendWhatsAppMessage(scheduledJob.ownerPhone, combined);
+    }
+  }, 30_000);
+}
 
 async function callGemini(systemPrompt: string, userPrompt: string): Promise<string> {
   if (!GEMINI_API_KEY) {
